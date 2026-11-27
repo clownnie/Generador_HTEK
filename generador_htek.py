@@ -7,7 +7,20 @@ def limpiar_mac(mac_sucia):
     # Remueve dos puntos, guiones, espacios y lo pasa a minúsculas
     return re.sub(r"[\s:-]", "", mac_sucia).lower()
 
-def generar_xml(sv_ip, mac, extension, secret, pb_url, pb_name, firmware_url):
+def convertir_zona_horaria_htek(ltime_zone):
+    # Traduce el formato -3 o -4 al código que espera HTEK (21 / 28) para definir la zona horaria.
+    zona = ltime_zone.strip()
+    if zona == "-4":
+        return "21"
+    if zona == "-3":
+        return "28"
+    return zona if zona else "28"
+
+def generar_xml(sv_ip, mac, extension, secret, pb_url, pb_name, firmware_url, sv_ntp, ltime_zone, a_pass):
+    ntp_final = sv_ntp if sv_ntp else "ntp_shoa.cl"
+    tz_htek = convertir_zona_horaria_htek(ltime_zone)
+    admin_pass = a_pass if a_pass else "123578963"
+
     # Plantilla XML estructurada para Htek
     plantilla = f"""<?xml version="1.0" encoding="UTF-8"?>
 <hl_provision version="1">
@@ -27,7 +40,7 @@ def generar_xml(sv_ip, mac, extension, secret, pb_url, pb_name, firmware_url):
     <!--Pass de la extension en la PBX-->
     <P34 para="Account1_AuthenticatePassword">{secret}</P34>
 
-    <!--Nombre que aparece en la pantalla física del teléfono-->
+    <!--Nombre que se muestra en la pantalla física del teléfono durante llamadas-->
     <P3 para="Account1_DispalyName">{extension}</P3>
 
     <!--Puerto SIP-->
@@ -36,17 +49,17 @@ def generar_xml(sv_ip, mac, extension, secret, pb_url, pb_name, firmware_url):
     <!--Habilita el registro SIP (Importante, de lo contrario, no establece registro)-->
     <P31 para="Profile1_SipRegistration">1</P31>
 
-    <!--IP Servidor SIP primario-->
+    <!--Dirección IP del servidor SIP Primario-->
     <P47 para="Profile1_Sipserver">{sv_ip}</P47>
 
     <!--Idioma del telefono, no de la WEB. "3" es igual a Español-->
     <P8621 para="Preference_LcdLanguage">3</P8621>
 
-    <!--Zona horaria, "21" es -4 Chile(Santiago) y "28 es -3 Argentina(Buenos Aires)-->
-    <P64 para="Preference_TimeZone">28</P64>
+    <!--Zona horaria, "21" es -4 Chile(Santiago) en horario invierno y "28" es -3 Argentina(Buenos Aires) en verano-->
+    <P64 para="Preference_TimeZone">{tz_htek}</P64>
 
     <!--Servidor NTP-->
-    <P30 para="NW_Adv_UrlOrIpAddress">ntp_shoa.cl</P30>
+    <P30 para="NW_Adv_UrlOrIpAddress">{ntp_final}</P30>
 
     <!--Ruta de actualización automática de Firmware para este Tel. IP-->
     <P192 para="Auto_Image_Url">{firmware_url}</P192>
@@ -57,11 +70,14 @@ def generar_xml(sv_ip, mac, extension, secret, pb_url, pb_name, firmware_url):
     <!--Nombre en que aparece la agenda en el menú de usuario-->
     <P3316 para="RemotePhoneBook1_Name">{pb_name}</P3316>
 
+    <!--Habilita la actualización de Firmware por HTTPS (1=HTTP / 2=FTP / 3=HTTPS)-->
+    <P212 para="FirmwareUpGrade_UrgrateMode">3</P212>
+
     <!--Selecciona el usuario a modificar-->
     <P8681 para="LogUser_Admin">admin</P8681>
-    
+
     <!--Modifica la clave de acceso de admin-->
-    <P2 para="AdminPassword">ELIGE AQUI LA CONTRASEÑA WEB</P2>
+    <P2 para="AdminPassword">{admin_pass}</P2>
   </config>
 </hl_provision>"""
     return plantilla
@@ -73,12 +89,15 @@ def seleccionar_carpeta(entry_carpeta):
         entry_carpeta.delete(0, tk.END)
         entry_carpeta.insert(0, carpeta_elegida)
 
-def procesar_datos(entry_sv_ip, entry_pb_url, entry_pb_name, entry_firmware_url, entry_carpeta, text_datos):
+def procesar_datos(entry_sv_ip, entry_pb_url, entry_pb_name, entry_firmware_url, entry_sv_ntp, entry_ltime_zone, entry_a_pass, entry_carpeta, text_datos):
     sv_ip = entry_sv_ip.get().strip()
     pb_url = entry_pb_url.get().strip()
     pb_name = entry_pb_name.get().strip()
     firmware_default = entry_firmware_url.get().strip()
-    
+    sv_ntp = entry_sv_ntp.get().strip()
+    ltime_zone = entry_ltime_zone.get().strip()
+    a_pass = entry_a_pass.get().strip()
+
     # Obtener la carpeta elegida por el usuario, o usar una por defecto si está vacío
     carpeta_personalizada = entry_carpeta.get().strip()
     if carpeta_personalizada:
@@ -131,7 +150,18 @@ def procesar_datos(entry_sv_ip, entry_pb_url, entry_pb_name, entry_firmware_url,
             else:
                 firmware_url = firmware_default
 
-            contenido_xml = generar_xml(sv_ip, mac_limpia, ext, secret, pb_url, pb_name, firmware_url)
+            contenido_xml = generar_xml(
+                sv_ip,
+                mac_limpia,
+                ext,
+                secret,
+                pb_url,
+                pb_name,
+                firmware_url,
+                sv_ntp,
+                ltime_zone,
+                a_pass,
+            )
 
             nombre_archivo = f"cfg{mac_limpia}.xml"
             ruta_completa = os.path.join(carpeta_salida, nombre_archivo)
@@ -189,11 +219,23 @@ if __name__ == "__main__":
     entry_firmware_url = tk.Entry(frame_params, width=45)
     entry_firmware_url.grid(row=3, column=1, pady=3, sticky="we", columnspan=2)
 
-    # NUEVO: Fila para elegir la carpeta de exportación
-    tk.Label(frame_params, text="Carpeta de Exportación:", anchor="w").grid(row=4, column=0, sticky="w", pady=3)
+    tk.Label(frame_params, text="Servidor NTP:", anchor="w").grid(row=4, column=0, sticky="w", pady=3)
+    entry_sv_ntp = tk.Entry(frame_params, width=45)
+    entry_sv_ntp.grid(row=4, column=1, pady=3, sticky="we", columnspan=2)
+
+    tk.Label(frame_params, text="Zona horaria (-4 Invierno o -3 Verano):", anchor="w").grid(row=5, column=0, sticky="w", pady=3)
+    entry_ltime_zone = tk.Entry(frame_params, width=45)
+    entry_ltime_zone.grid(row=5, column=1, pady=3, sticky="we", columnspan=2)
+
+    tk.Label(frame_params, text="Contraseña de user admin:", anchor="w").grid(row=6, column=0, sticky="w", pady=3)
+    entry_a_pass = tk.Entry(frame_params, width=45, show="*")
+    entry_a_pass.grid(row=6, column=1, pady=3, sticky="we", columnspan=2)
+
+    # Fila para elegir la carpeta de exportación
+    tk.Label(frame_params, text="Carpeta de Exportación:", anchor="w").grid(row=7, column=0, sticky="w", pady=3)
     entry_carpeta = tk.Entry(frame_params, width=33)
-    entry_carpeta.grid(row=4, column=1, pady=3, sticky="we")
-    entry_carpeta.insert(0, "") # Vacío por defecto (creará la carpeta cfg_htek automáticamente)
+    entry_carpeta.grid(row=7, column=1, pady=3, sticky="we")
+    entry_carpeta.insert(0, "")  # Vacío por defecto (creará la carpeta cfg_htek automáticamente)
 
     btn_examinar = tk.Button(
         frame_params,
@@ -202,7 +244,7 @@ if __name__ == "__main__":
         bg="#e0e0e0",
         font=("Arial", 8, "bold")
     )
-    btn_examinar.grid(row=4, column=2, padx=5, pady=3)
+    btn_examinar.grid(row=7, column=2, padx=5, pady=3)
 
     frame_params.columnconfigure(1, weight=1)
 
@@ -221,10 +263,10 @@ if __name__ == "__main__":
     text_container.pack(fill="both", expand=True, pady=5)
 
     text_datos = tk.Text(text_container, height=10, font=("Consolas", 9), wrap="none")
-    
+
     scroll_y = tk.Scrollbar(text_container, orient="vertical", command=text_datos.yview)
     scroll_x = tk.Scrollbar(text_container, orient="horizontal", command=text_datos.xview)
-    
+
     text_datos.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
     text_datos.grid(row=0, column=0, sticky="nsew")
@@ -238,7 +280,17 @@ if __name__ == "__main__":
     btn = tk.Button(
         root,
         text="Generar Archivos XML Masivamente",
-        command=lambda: procesar_datos(entry_sv_ip, entry_pb_url, entry_pb_name, entry_firmware_url, entry_carpeta, text_datos),
+        command=lambda: procesar_datos(
+            entry_sv_ip,
+            entry_pb_url,
+            entry_pb_name,
+            entry_firmware_url,
+            entry_sv_ntp,
+            entry_ltime_zone,
+            entry_a_pass,
+            entry_carpeta,
+            text_datos,
+        ),
         bg="#4CAF50",
         fg="white",
         font=("Arial", 10, "bold"),
