@@ -17,7 +17,7 @@ def convertir_zona_horaria_htek(ltime_zone):
     return zona if zona else "28"
 
 def generar_xml(sv_ip, mac, extension, secret, pb_url, pb_name, firmware_url, sv_ntp, ltime_zone, a_pass):
-    ntp_final = sv_ntp if sv_ntp else "ntp_shoa.cl"
+    ntp_final = sv_ntp if sv_ntp else "ntp.shoa.cl"
     tz_htek = convertir_zona_horaria_htek(ltime_zone)
     admin_pass = a_pass if a_pass else "123578963"
 
@@ -78,6 +78,13 @@ def generar_xml(sv_ip, mac, extension, secret, pb_url, pb_name, firmware_url, sv
 
     <!--Modifica la clave de acceso de admin-->
     <P2 para="AdminPassword">{admin_pass}</P2>
+
+    <!--Modifica el ajuste automático del horario de verano. "0" = Desactivado, "1" = Activado-->
+    <P75 para="Preference_DaylightSavingTime">0</P75>
+
+    <!--Modifica el tipo de ajuste del horario de verano cuando está activado. "0" = Sin reglas/Por defecto -->
+    <P23117 para="Preference_DaylightSavingTimeType">0</P23117>
+
   </config>
 </hl_provision>"""
     return plantilla
